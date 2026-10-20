@@ -11,6 +11,12 @@ with your local file, filling "Email subject" from the file's header, and
 clicking Save. In practice it lets you keep notification templates in git and
 treat the repo as the source of truth.
 
+![A drift check, a push with test emails, and a second drift check that finds everything in sync](demo/out/shopify-email-syncer.gif)
+
+<sub>Recorded with [VHS](https://github.com/charmbracelet/vhs) from
+[`demo/demo.tape`](demo/demo.tape), against a simulated Admin: see
+[`demo/replay.mjs`](demo/replay.mjs).</sub>
+
 ## Requirements
 
 - Node.js 18+
