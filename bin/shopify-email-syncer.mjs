@@ -218,23 +218,27 @@ const ATTEMPTS = 4;
 
 // The body editor is CodeMirror 6 today (verified 2026-09); the other
 // branches cover Ace/CM5/textarea in case Shopify swaps it again, and the
-// keyboard path is the editor-agnostic last resort.
+// keyboard path is the editor-agnostic last resort. A textarea counts only when
+// its name or id says "body": any other one on the page is not the template.
+const BODY_TEXTAREA = 'textarea[name*="body"], textarea[id*="body"]';
+const EDITOR = `.ace_editor, .CodeMirror, .cm-content, ${BODY_TEXTAREA}`;
+
 async function readEditor(page) {
-  return page.evaluate(() => {
+  return page.evaluate((bodyTextarea) => {
     const ace = document.querySelector('.ace_editor');
     if (ace && window.ace) return window.ace.edit(ace).getValue();
     const cm5 = document.querySelector('.CodeMirror');
     if (cm5 && cm5.CodeMirror) return cm5.CodeMirror.getValue();
     const cm6 = document.querySelector('.cm-content');
     if (cm6 && cm6.cmView) return cm6.cmView.view.state.doc.toString();
-    const ta = document.querySelector('textarea[name*="body"], textarea[id*="body"], textarea');
+    const ta = document.querySelector(bodyTextarea);
     if (ta) return ta.value;
     return null;
-  });
+  }, BODY_TEXTAREA);
 }
 
 async function writeEditor(page, content) {
-  const via = await page.evaluate((body) => {
+  const via = await page.evaluate(({ body, bodyTextarea }) => {
     const ace = document.querySelector('.ace_editor');
     if (ace && window.ace) {
       const editor = window.ace.edit(ace);
@@ -252,7 +256,7 @@ async function writeEditor(page, content) {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
       return 'codemirror6';
     }
-    const ta = document.querySelector('textarea[name*="body"], textarea[id*="body"], textarea');
+    const ta = document.querySelector(bodyTextarea);
     if (ta) {
       // go through the native setter + input event so React notices
       const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
@@ -261,11 +265,11 @@ async function writeEditor(page, content) {
       return 'textarea';
     }
     return null;
-  }, content);
+  }, { body: content, bodyTextarea: BODY_TEXTAREA });
   if (via) return via;
 
   // Fallback: drive it like a user. Slower but editor-agnostic.
-  const editor = page.locator('.ace_editor, .CodeMirror, .cm-content, textarea').first();
+  const editor = page.locator(EDITOR).first();
   await editor.click();
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
   await page.keyboard.insertText(content);
@@ -292,16 +296,27 @@ async function save(page) {
 
 const normalize = (s) => (s ?? '').replace(/\r\n/g, '\n').trim();
 
+// Since the December 2026 redesign the page opens on the rendered preview, and
+// the editor and subject field mount only once the "Edit code" (</>) segment is
+// picked. Matched by value because the accessible name follows the Admin
+// language. Absent on the older layout, where the editor is always mounted.
+const codeToggle = (page) => page.locator('input[type="radio"][value="code"]').first();
+
 // Poll until the editor has hydrated its content — multi-thousand-line
 // templates take well over the first paint, and longer still on a cold
 // Chrome. Returns '' if it never hydrates.
 async function readEditorStable(page) {
+  const toggle = codeToggle(page);
   await page
-    .locator('.ace_editor, .CodeMirror, .cm-content, textarea')
+    .locator(EDITOR)
+    .or(toggle)
     .first()
     .waitFor({ timeout: 30_000 });
   let content = '';
   for (let tries = 0; tries < 120 && !content; tries++) {
+    // Inside the poll, not once before it, so a click that lands before the
+    // page has hydrated is tried again.
+    if ((await toggle.isVisible()) && !(await toggle.isChecked())) await toggle.click();
     await page.waitForTimeout(500);
     content = normalize(await readEditor(page));
   }

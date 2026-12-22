@@ -154,7 +154,7 @@ truth: only the templates it lists are processed.
   `--dry-run` compares the body, so it will not tell you that a subject
   already landed.
 - **Editor-agnostic.** Writes through CodeMirror 6 (the Admin editor today),
-  with fallbacks for Ace, CodeMirror 5, a plain textarea, and — last resort —
+  with fallbacks for Ace, CodeMirror 5, a body textarea, and — last resort —
   synthesized keyboard input, in case Shopify swaps the editor again.
 
 Exit status is `0` when every selected template was processed (and every
