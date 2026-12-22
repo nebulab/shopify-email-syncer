@@ -351,9 +351,9 @@ async function subjectField(page) {
 // which is why this runs only after save() (or on an unchanged template).
 async function sendTestEmail(page) {
   const namePattern = /send test|invia.*prova|email di prova/i;
-  // "Send test email" lives inside the Preview modal (verified 2026-09) —
-  // open Preview unless the button is already visible (e.g. the modal is
-  // still open from a previous check).
+  // Since the December 2026 redesign "Send test" sits on the page itself. On the
+  // older layout it lives inside the Preview modal, so open Preview unless the
+  // button is already visible.
   let trigger = page.getByRole('button', { name: namePattern }).first();
   if (!(await trigger.isVisible().catch(() => false))) {
     await page.getByRole('button', { name: /preview|anteprima/i }).first().click();
@@ -361,6 +361,25 @@ async function sendTestEmail(page) {
   }
   await trigger.waitFor({ state: 'visible', timeout: 15_000 });
   await trigger.click();
+  // Since the redesign that button only opens a confirmation dialog: nothing
+  // goes out until its own Send is clicked. The dialog closes even when the
+  // request fails, so the response is the only proof of a send.
+  const confirm = page.getByRole('button', { name: /^(send|invia)$/i }).first();
+  const asked = await confirm.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
+  if (!asked && (await codeToggle(page).isVisible())) {
+    throw new Error('the send confirmation never opened, so no test email went out');
+  }
+  if (asked) {
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => /EmailPreviewSend/.test(r.url()), { timeout: 30_000 }).catch(() => null),
+      confirm.click(),
+    ]);
+    if (!response) throw new Error('Admin never answered the send request, so the test email is unconfirmed');
+    if (!response.ok() || /"(userErrors|errors)"\s*:\s*\[\s*\{/.test(await response.text())) {
+      throw new Error(`Admin rejected the test email (HTTP ${response.status()})`);
+    }
+    return;
+  }
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
   // Close the preview modal so the next action starts from the editor.
   const close = page.getByRole('button', { name: /^(close|chiudi)$/i }).first();
